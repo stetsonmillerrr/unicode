@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Unicode Character Lab</title>
+<style>
+    :root {
+        --bg: #f7f8fa;
+        --fg: #222;
+        --accent: #4a90e2;
+        --char-bg: white;
+        --char-hover: #eaeaea;
+        --shadow: rgba(0,0,0,0.05);
+    }
+    body.dark {
+        --bg: #1e1f21;
+        --fg: #f0f0f0;
+        --char-bg: #2a2b2d;
+        --char-hover: #3a3b3d;
+        --shadow: rgba(0,0,0,0.3);
+    }
+    body {
+        font-family: system-ui, sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+        max-width: 650px;
+        margin: auto;
+        padding: 1rem;
+        transition: background 0.3s, color 0.3s;
+    }
+    h2 {
+        text-align: center;
+        font-weight: 500;
+        margin-bottom: 1rem;
+    }
+    textarea {
+        width: 100%;
+        height: 80px;
+        font-size: 16px;
+        padding: 10px;
+        border: 1px solid #ccc;
+        border-radius: 8px;
+        box-shadow: 0 1px 2px var(--shadow);
+        margin-bottom: 1rem;
+        resize: none;
+        background: var(--char-bg);
+        color: var(--fg);
+    }
+    .char-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: center;
+        margin-bottom: 5rem; /* space for sticky button */
+    }
+    .char {
+        padding: 10px 12px;
+        border-radius: 6px;
+        background: var(--char-bg);
+        border: 1px solid #ddd;
+        cursor: grab;
+        font-size: 20px;
+        box-shadow: 0 2px 4px var(--shadow);
+        transition: transform 0.15s ease, background 0.15s ease, opacity 0.2s ease;
+        position: relative;
+        user-select: none;
+    }
+    .char.invisible {
+        background: repeating-linear-gradient(
+            45deg,
+            var(--char-bg),
+            var(--char-bg) 4px,
+            rgba(255,0,0,0.1) 4px,
+            rgba(255,0,0,0.1) 8px
+        );
+    }
+    .char:hover {
+        background: var(--char-hover);
+        transform: scale(1.05);
+    }
+    .char::after {
+        content: attr(data-code);
+        position: absolute;
+        bottom: -20px;
+        font-size: 10px;
+        color: #888;
+        left: 50%;
+        transform: translateX(-50%);
+        white-space: nowrap;
+    }
+    #replaceBox {
+        display: none;
+        flex-direction: column;
+        gap: 0.5rem;
+        background: var(--char-bg);
+        padding: 1rem;
+        border-radius: 8px;
+        box-shadow: 0 2px 6px var(--shadow);
+        animation: fadeIn 0.2s ease;
+        margin-bottom: 1rem;
+    }
+    #replaceInput {
+        font-size: 18px;
+        padding: 6px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        width: 100%;
+        background: var(--bg);
+        color: var(--fg);
+    }
+    button {
+        background: var(--accent);
+        color: white;
+        border: none;
+        padding: 10px;
+        border-radius: 6px;
+        font-size: 14px;
+        cursor: pointer;
+        transition: background 0.2s ease;
+    }
+    button:hover {
+        background: #357abd;
+    }
+    .secondary {
+        background: #ccc;
+        color: #222;
+    }
+    .secondary:hover {
+        background: #bbb;
+    }
+    #copyBtn {
+        position: fixed;
+        bottom: 1rem;
+        left: 50%;
+        transform: translateX(-50%);
+        width: calc(100% - 2rem);
+        max-width: 650px;
+        box-shadow: 0 4px 8px var(--shadow);
+    }
+    #darkToggle {
+        position: fixed;
+        top: 1rem;
+        right: 1rem;
+        background: var(--char-bg);
+        color: var(--fg);
+        border: 1px solid #ccc;
+        font-size: 12px;
+        padding: 6px 8px;
+    }
+    @keyframes fadeIn {
+        from { opacity: 0; transform: scale(0.95); }
+        to { opacity: 1; transform: scale(1); }
+    }
+</style>
+</head>
+<body>
+
+<h2>Unicode Character Lab</h2>
+<button id="darkToggle">🌙</button>
+<textarea id="inputText" placeholder="Enter Unicode text here..."></textarea>
+<div class="char-grid" id="charGrid"></div>
+
+<div id="replaceBox">
+    <p style="margin:0;">Editing "<span id="selectedChar"></span>"  
+        <small id="charName" style="color:#888;"></small></p>
+    <input type="text" id="replaceInput" maxlength="1">
+    <button id="replaceBtn">Replace</button>
+    <button class="secondary" id="removeBtn">Remove</button>
+</div>
+
+<button id="copyBtn">Copy Final Text</button>
+
+<script>
+// Elements
+const inputText = document.getElementById('inputText');
+const charGrid = document.getElementById('charGrid');
+const replaceBox = document.getElementById('replaceBox');
+const selectedCharSpan = document.getElementById('selectedChar');
+const charNameEl = document.getElementById('charName');
+const replaceInput = document.getElementById('replaceInput');
+const replaceBtn = document.getElementById('replaceBtn');
+const removeBtn = document.getElementById('removeBtn');
+const copyBtn = document.getElementById('copyBtn');
+const darkToggle = document.getElementById('darkToggle');
+
+let selectedIndex = null;
+
+// Helper functions
+function unicodeInfo(char) {
+    let code = char.codePointAt(0).toString(16).toUpperCase().padStart(4,'0');
+    return "U+" + code;
+}
+
+async function unicodeName(char) {
+    try {
+        const code = char.codePointAt(0).toString(16).toUpperCase();
+        const res = await fetch(`https://unicode.org/Public/UCD/latest/ucd/NamesList.txt`);
+        const text = await res.text();
+        const regex = new RegExp("^" + code.padStart(4,'0') + "\\s+(.+)$","m");
+        const match = text.match(regex);
+        return match ? match[1] : "(name not found)";
+    } catch {
+        return "(name lookup failed)";
+    }
+}
+
+function renderChars() {
+    charGrid.innerHTML = '';
+    [...inputText.value].forEach((char, index) => {
+        const span = document.createElement('span');
+        span.className = 'char';
+        if (/\s|\u200B|\u200D/.test(char)) span.classList.add('invisible');
+        span.textContent = char;
+        span.dataset.code = unicodeInfo(char);
+        span.draggable = true;
+
+        span.addEventListener('click', async () => {
+            selectedIndex = index;
+            selectedCharSpan.textContent = char;
+            charNameEl.textContent = '…';
+            charNameEl.textContent = await unicodeName(char);
+            replaceInput.value = '';
+            replaceBox.style.display = 'flex';
+        });
+
+        // Drag and drop
+        span.addEventListener('dragstart', e => {
+            e.dataTransfer.setData('text/plain', index);
+        });
+        span.addEventListener('dragover', e => e.preventDefault());
+        span.addEventListener('drop', e => {
+            e.preventDefault();
+            const from = parseInt(e.dataTransfer.getData('text/plain'), 10);
+            const chars = [...inputText.value];
+            const [moved] = chars.splice(from, 1);
+            chars.splice(index, 0, moved);
+            inputText.value = chars.join('');
+            renderChars();
+        });
+
+        charGrid.appendChild(span);
+    });
+}
+
+// Replace and remove
+replaceBtn.addEventListener('click', () => {
+    const newChar = replaceInput.value || '';
+    if (selectedIndex !== null) {
+        let chars = [...inputText.value];
+        chars[selectedIndex] = newChar;
+        inputText.value = chars.join('');
+        renderChars();
+        replaceBox.style.display = 'none';
+    }
+});
+removeBtn.addEventListener('click', () => {
+    if (selectedIndex !== null) {
+        let chars = [...inputText.value];
+        chars.splice(selectedIndex, 1);
+        inputText.value = chars.join('');
+        renderChars();
+        replaceBox.style.display = 'none';
+    }
+});
+
+// Copy
+copyBtn.addEventListener('click', () => {
+    navigator.clipboard.writeText(inputText.value).then(() => {
+        copyBtn.textContent = "✅ Copied!";
+        setTimeout(() => copyBtn.textContent = "Copy Final Text", 1500);
+    });
+});
+
+// Dark mode toggle
+if (localStorage.getItem('darkMode') === 'true') {
+    document.body.classList.add('dark');
+}
+darkToggle.addEventListener('click', () => {
+    document.body.classList.toggle('dark');
+    localStorage.setItem('darkMode', document.body.classList.contains('dark'));
+});
+
+// Render
+inputText.addEventListener('input', renderChars);
+renderChars();
+</script>
+
+</body>
+</html>
